@@ -1,0 +1,102 @@
+name: Release
+
+# vX.Y.Z on main: full test, multi-arch image, and one Flux manifests artifact
+# per deploy target (deploy/<target>/deploy.pkl) at the URL its flux config
+# names. Flux on the cluster picks up the newest semver.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  PKL_VERSION: 0.33.1
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Only release from main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || (echo "tag is not on main"; exit 1)
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: pkl-community/setup-pkl@v0
+        with:
+          pkl-version: ${{ env.PKL_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5 # same as mise.toml
+      - name: Codegen is current
+        run: make gen-force && git diff --exit-code -- internal/gen
+      - run: go vet -tags dev ./cmd/... ./internal/... ./config/... && go test -race -tags dev ./cmd/... ./internal/... ./config/...
+      - run: cd web && bun install --frozen-lockfile && bun run lint && bun run typecheck && bun run test
+      - name: End-to-end against the production build
+        run: |
+          make build
+          CONFIG_FILE=configs/e2e.pkl ./bin/starship-landing > server.log 2>&1 &
+          for _ in $(seq 1 60); do curl -fsS http://localhost:31280/api/healthz >/dev/null 2>&1 && break; sleep 1; done
+          make e2e || { cat server.log; exit 1; }
+
+  image:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: VERSION=${{ github.ref_name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: |
+            ghcr.io/bmurray/starship-landing:${{ github.ref_name }}
+            ghcr.io/bmurray/starship-landing:latest
+
+  # Workload manifests for Flux, rendered from Pkl with the release tag as the
+  # image tag. No secrets and no ServiceAccount (CHAD-DEPLOY.md); make
+  # deploy-render enforces that.
+  manifests:
+    needs: [verify, image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pkl-community/setup-pkl@v0
+        with:
+          pkl-version: ${{ env.PKL_VERSION }}
+      - uses: fluxcd/flux2/action@v2.10.2
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Render and push one artifact per target
+        run: |
+          make pkl-resolve
+          for d in deploy/*/deploy.pkl; do
+            t="$(basename "$(dirname "$d")")"
+            make deploy-render TARGET="$t" TAG="${{ github.ref_name }}"
+            grep -q "image: ghcr.io/bmurray/starship-landing:${{ github.ref_name }}" "deploy/$t/out/k8s/"*.yaml
+            url="$(pkl eval --project-dir deploy -x flux.url "$d")"
+            v="${{ github.ref_name }}"; v="${v#v}"
+            flux push artifact "$url:$v" \
+              --path="deploy/$t/out/k8s" \
+              --source="${{ github.repositoryUrl }}" \
+              --revision="${{ github.ref_name }}@sha1:${{ github.sha }}"
+            flux tag artifact "$url:$v" --tag latest
+            echo "pushed $url:$v ($t)"
+          done

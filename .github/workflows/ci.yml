@@ -1,0 +1,91 @@
+name: CI
+
+# The full suite is the merge gate for main: make it a required check in the
+# branch protection rules. If the repository does not enforce pull requests, it
+# also runs on every push to main (CHAD.md "Deployment"). Manual dispatch runs it
+# on any ref.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  PKL_VERSION: 0.33.1
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: pkl-community/setup-pkl@v0
+        with:
+          pkl-version: ${{ env.PKL_VERSION }}
+      - name: Verify Pkl codegen is committed
+        run: |
+          make gen-force
+          git diff --exit-code -- internal/gen || (echo "internal/gen is stale: run make gen"; exit 1)
+      - run: go vet -tags dev ./cmd/... ./internal/... ./config/...
+      - run: go build -tags dev ./cmd/... ./internal/... ./config/...
+      - run: go test -race -tags dev ./cmd/... ./internal/... ./config/...
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5 # same as mise.toml
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run build
+
+  # The production binary (embedded web build, configs/e2e.pkl) driven by the
+  # curl suite in e2e/smoke.sh.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: pkl-community/setup-pkl@v0
+        with:
+          pkl-version: ${{ env.PKL_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5 # same as mise.toml
+      - run: make build
+      - name: Start server
+        run: |
+          CONFIG_FILE=configs/e2e.pkl ./bin/starship-landing > server.log 2>&1 &
+          for _ in $(seq 1 60); do curl -fsS http://localhost:31280/api/healthz >/dev/null 2>&1 && exit 0; sleep 1; done
+          cat server.log; exit 1
+      - run: make e2e
+      - name: Server log
+        if: always()
+        run: cat server.log
+
+  # Every deploy target keeps rendering, its app config loads against the
+  # schema, the Flux artifact passes the safety checks, and the committed
+  # flux-<app>.yaml files are current.
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pkl-community/setup-pkl@v0
+        with:
+          pkl-version: ${{ env.PKL_VERSION }}
+      - run: make deploy-render-all
+      - name: Committed flux files are current
+        run: |
+          git diff --exit-code -- 'deploy/*/flux-*.yaml' || { echo "flux files are stale, run make deploy-render-all"; exit 1; }
