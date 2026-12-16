@@ -116,6 +116,7 @@ export class Game {
   private shake = 0;
   private baseFov = 50;
   private distMul = 1;
+  private lookDrop = 0.27;
   private right = new THREE.Vector3(1, 0, 0);
   private fwd = new THREE.Vector3(0, 0, -1);
 
@@ -978,13 +979,13 @@ export class Game {
       want.copy(B).addScaledVector(CAM_DIR, dist);
       want.y += dist * 0.18;
       look.copy(B);
-      look.y -= dist * 0.27;
+      look.y -= dist * this.lookDrop;
       // near the tower: frame booster and arms together
       const near = (1 - smooth(h, 50, 260));
       tmpV2.copy(CATCH_POINT).addScaledVector(CAM_DIR, 105 * this.distMul);
       tmpV2.y = CATCH_POINT.y + 20;
       want.lerp(tmpV2, near * 0.85);
-      look.lerp(tmpV2.set((B.x + CATCH_POINT.x) / 2, (B.y + CATCH_POINT.y) / 2 + 5, (B.z + CATCH_POINT.z) / 2), near);
+      look.lerp(tmpV2.set((B.x + CATCH_POINT.x) / 2, (B.y + CATCH_POINT.y) / 2 + 14, (B.z + CATCH_POINT.z) / 2), near);
     } else if (st === "catch") {
       // close shot on the arms, then pull out to the hero frame
       const out = smooth(t, 2.4, 6);
@@ -1015,7 +1016,7 @@ export class Game {
       want.copy(B).addScaledVector(CAM_DIR, dist);
       want.y += dist * (flipping ? -0.05 : 0.15);
       look.copy(B);
-      look.y -= dist * (flipping ? 0.05 : 0.25);
+      look.y -= dist * (flipping ? 0.05 : this.lookDrop * 0.92);
       const near = (1 - smooth(h, 40, 220));
       tmpV2.copy(PAD_POINT).addScaledVector(CAM_DIR, 110 * this.distMul);
       tmpV2.y = 30;
@@ -1094,7 +1095,8 @@ export class Game {
     const hfov = 62;
     const vfovFromH = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(hfov) / 2) / aspect));
     this.baseFov = THREE.MathUtils.clamp(vfovFromH, 42, 72);
-    this.distMul = aspect < 1 ? 1 + (1 - aspect) * 0.6 : 1;
+    this.distMul = aspect < 1 ? 1 + (1 - aspect) * 0.6 : 1.45;
+    this.lookDrop = aspect < 1 ? 0.27 : 0.02;
     this.camera.aspect = aspect;
     this.camera.fov = this.baseFov * this.zoom;
     this.camera.updateProjectionMatrix();
