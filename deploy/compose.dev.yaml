@@ -1,0 +1,23 @@
+# Local dev stack: `make dev-stack-up`. The app has no database, cache or object
+# store, so this is only the OpenTelemetry backends for configs/dev-otel.pkl:
+# OTLP gRPC 31284 / HTTP 31285, Grafana http://localhost:31283.
+name: starship-landing-dev
+
+services:
+  # Collector, Tempo (traces), Loki (logs), Prometheus (metrics) and Grafana in one container.
+  lgtm:
+    image: grafana/otel-lgtm:0.43.0
+    ports:
+      - "31283:3000"
+      - "31284:4317"
+      - "31285:4318"
+    volumes:
+      - lgtm:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:3000/api/health && test -e /tmp/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+volumes:
+  lgtm:

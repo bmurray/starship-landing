@@ -1,0 +1,33 @@
+// starship-landing interactive dev stack. Launch: make dev-all
+// (dev-all brings the otel-lgtm stack up healthy first; the API pane sends telemetry to it.)
+layout {
+    pane size=1 borderless=true {
+        plugin location="zellij:tab-bar"
+    }
+    pane split_direction="vertical" {
+        // Left: frontend + stack logs + free shell
+        pane {
+            pane split_direction="horizontal" size="70%" {
+                pane name="web" {
+                    command "make"
+                    args "web-dev"
+                }
+                pane name="stack" {
+                    command "make"
+                    args "dev-stack-logs"
+                }
+            }
+            pane name="shell" size="30%" focus=true
+        }
+        // Right: API server, plus a pane per extra process (worker, ...)
+        pane split_direction="horizontal" {
+            pane name="api" {
+                command "make"
+                args "dev" "CONFIG_FILE=./configs/dev-otel.pkl"
+            }
+        }
+    }
+    pane size=1 borderless=true {
+        plugin location="zellij:status-bar"
+    }
+}
