@@ -269,7 +269,11 @@ function Controls({ showFlip }: { showFlip: boolean }) {
 
   const down = useCallback((e: RPointerEvent) => {
     e.preventDefault();
-    zone.current?.setPointerCapture(e.pointerId);
+    try {
+      zone.current?.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic or already-released pointer */
+    }
     origin.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
     input.touchStick = true;
     if (base.current) {
@@ -300,7 +304,11 @@ function Controls({ showFlip }: { showFlip: boolean }) {
 
   const burnDown = useCallback((e: RPointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic or already-released pointer */
+    }
     input.touchBurn = true;
     navigator.vibrate?.(15);
   }, []);

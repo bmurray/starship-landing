@@ -125,6 +125,8 @@ export class Game {
   private dpr: number;
   private frameAvg = 16;
   private qualityT = 0;
+  private qualityAge = 0;
+  private slowWindows = 0;
   private bloomOn = true;
   autopilot = false;
 
@@ -169,6 +171,7 @@ export class Game {
     document.addEventListener("visibilitychange", this.onVisibility);
 
     this.enterTitle();
+    this.precompile();
     store.set({ screen: "title", best: loadBest() });
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
@@ -212,6 +215,19 @@ export class Game {
   setMuted(m: boolean): void {
     this.sound.setMuted(m);
     store.set({ muted: m });
+  }
+
+  /** Compile every effect shader now so the first burn doesn't stutter. */
+  private precompile(): void {
+    const hidden: THREE.Object3D[] = [];
+    this.scene.traverse((o) => {
+      if (!o.visible) {
+        hidden.push(o);
+        o.visible = true;
+      }
+    });
+    this.renderer.compile(this.scene, this.camera);
+    for (const o of hidden) o.visible = false;
   }
 
   // ---------------------------------------------------------------- states
@@ -1118,9 +1134,12 @@ export class Game {
   private adaptQuality(rdt: number): void {
     this.frameAvg = this.frameAvg * 0.95 + rdt * 1000 * 0.05;
     this.qualityT += rdt;
-    if (this.qualityT < 2.5) return;
+    this.qualityAge += rdt;
+    if (this.qualityT < 2.5 || this.qualityAge < 5) return; // ignore shader-compile stalls at start
     this.qualityT = 0;
-    if (this.frameAvg > 24) {
+    this.slowWindows = this.frameAvg > 24 ? this.slowWindows + 1 : 0;
+    if (this.slowWindows >= 2) {
+      this.slowWindows = 0;
       if (this.dpr > 1) {
         this.dpr = Math.max(1, this.dpr - 0.25);
       } else if (this.bloomOn) {
