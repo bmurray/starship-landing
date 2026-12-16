@@ -8,7 +8,7 @@ export const ARM_Y = 100;
 export const CATCH_POINT = new THREE.Vector3(0, ARM_Y, 20);
 export const PAD_POINT = new THREE.Vector3(-170, 0, 110);
 export const TOWER_HEIGHT = 146;
-export const SUN_DIR = new THREE.Vector3(-0.85, 0.05, -0.45).normalize();
+export const SUN_DIR = new THREE.Vector3(0.38, 0.055, -0.92).normalize();
 
 export type World = {
   sunLight: THREE.DirectionalLight;
@@ -17,7 +17,7 @@ export type World = {
   setArms(closed: number): void;
   /** Lower the carriage a little after the catch (absorbing the load). */
   setArmDrop(m: number): void;
-  update(t: number, dt: number, focus: THREE.Vector3): void;
+  update(t: number, dt: number, focus: THREE.Vector3, camera: THREE.Vector3): void;
   setGuide(visible: boolean, kind: "catch" | "pad"): void;
   clouds: THREE.Group;
 };
@@ -351,7 +351,11 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, lo
         beam.position.set(PAD_POINT.x, 600, PAD_POINT.z);
       }
     },
-    update(t: number, dt: number, focus: THREE.Vector3) {
+    update(t: number, dt: number, focus: THREE.Vector3, camera: THREE.Vector3) {
+      for (const c of clouds.children as THREE.Sprite[]) {
+        const d = c.position.distanceTo(camera);
+        c.material.opacity = 0.75 * THREE.MathUtils.smoothstep(d, c.scale.x * 0.45, c.scale.x * 1.1);
+      }
       blink += dt;
       const on = Math.sin(blink * 3) > 0.2;
       for (const l of redLights) l.visible = on;

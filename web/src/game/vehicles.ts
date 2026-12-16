@@ -26,10 +26,10 @@ void main() {
   float body = pow(1.0 - s, 1.4) * smoothstep(0.0, 0.03, s + 0.01);
   float diamonds = 1.0 + uDiamonds * 0.5 * smoothstep(0.55, 1.0, sin(s * 34.0 - 1.2)) * (1.0 - s);
   float flick = 0.85 + 0.15 * sin(uTime * 61.0 + s * 9.0) * sin(uTime * 37.0 + vUv.x * 30.0);
-  float edge = pow(vFres, 1.6);
+  float edge = pow(vFres, 0.9);
   vec3 col = mix(uCore, uOuter, smoothstep(0.02, 0.55, s));
   float a = body * edge * flick * diamonds * uThrottle;
-  gl_FragColor = vec4(col * a * 1.6, a);
+  gl_FragColor = vec4(col * a * 3.0, a);
 }`;
 
 export type Plume = {
@@ -212,7 +212,7 @@ export function makeShip(glowTex: THREE.Texture): Ship {
   const group = new THREE.Group();
   const half = SHIP_LEN / 2;
   const shipTex = T.shipTexture(11);
-  const hull = new THREE.MeshStandardMaterial({ map: shipTex, metalness: 0.7, roughness: 0.38 });
+  const hull = new THREE.MeshStandardMaterial({ map: shipTex, metalness: 0.55, roughness: 0.42 });
   const bodyLen = 38;
   const body = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, bodyLen, 48), hull);
   body.position.y = -half + bodyLen / 2;

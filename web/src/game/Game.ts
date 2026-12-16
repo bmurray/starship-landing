@@ -265,11 +265,12 @@ export class Game {
     this.warned = false;
     this.lean.set(0, 0);
     this.catchHold = { arm: 0, clanked: false, settleV: 0, settle: 0, drop: 0, dropV: 0 };
-    // camera on the ground, looking up through a long lens
-    this.camPos.set(150, 4, 190);
-    this.camLook.set(this.fs.x, this.fs.y, this.fs.z);
-    this.zoom = this.zoomTarget = 0.3;
-    this.camK = 6;
+    this.camPos.set(this.fs.x + Math.cos(2.2) * 95, this.fs.y - 55, this.fs.z + Math.sin(2.2) * 95);
+    this.camLook.set(this.fs.x, this.fs.y + 6, this.fs.z);
+    this.prevAnchor.set(this.fs.x, this.fs.y, this.fs.z);
+    this.wasFlying = true;
+    this.zoom = this.zoomTarget = 0.75;
+    this.camK = 4;
     store.set({
       screen: "playing", phase: "booster", cinematic: true, showControls: false, showFlip: false, result: null,
       banner: { title: "SUPER HEAVY", sub: "Return to launch site · catch it with the tower", key: Date.now() },
@@ -315,7 +316,7 @@ export class Game {
     this.ship.group.visible = true;
     this.fs = {
       x: PAD_POINT.x + 70 + Math.random() * 30,
-      y: 1750,
+      y: 1450,
       z: PAD_POINT.z - 60 - Math.random() * 30,
       vx: -6, vy: -P.SHIP_BELLY.terminal, vz: 4, throttle: 0, fuel: P.SHIP_FUEL,
     };
@@ -324,8 +325,10 @@ export class Game {
     this.flipDone = false;
     this.warned = false;
     this.lean.set(0, 0);
-    this.camPos.set(this.fs.x + 60, this.fs.y - 10, this.fs.z + 30);
+    this.camPos.set(this.fs.x + Math.cos(0.4) * 115 * this.distMul, this.fs.y - 30, this.fs.z + Math.sin(0.4) * 115 * this.distMul);
     this.camLook.set(this.fs.x, this.fs.y, this.fs.z);
+    this.prevAnchor.set(this.fs.x, this.fs.y, this.fs.z);
+    this.wasFlying = true;
     this.zoom = this.zoomTarget = 0.8;
     this.camK = 4;
     store.set({
@@ -492,7 +495,7 @@ export class Game {
     this.updateCamera(rdt);
     this.fire.update(dt);
     this.smoke.update(dt);
-    this.world.update(this.time, dt, this.activePos());
+    this.world.update(this.time, dt, this.activePos(), this.camPos);
 
     const throttle = this.activeVehicleVisible() ? this.fs.throttle : 0;
     const prox = THREE.MathUtils.clamp(1 - this.camPos.distanceTo(this.activePos()) / 900, 0, 1);
@@ -957,22 +960,27 @@ export class Game {
       this.zoomTarget = 1;
       this.camK = 0.8;
     } else if (st === "boosterIntro") {
-      // ground camera tracking the descending booster on a long lens, then rising to chase
-      const k = smooth(this.stateT, 2.8, 4.6);
-      want.set(150, 4 + k * 40, 190);
-      want.lerp(tmpV2.copy(B).addScaledVector(CAM_DIR, 260).add(new THREE.Vector3(0, 60, 0)), k);
+      // close orbit below the falling booster, sky behind it; then ease out to the chase
+      const a = 2.2 + this.stateT * 0.18;
+      want.set(B.x + Math.cos(a) * 95, B.y - 55, B.z + Math.sin(a) * 95);
       look.copy(B);
-      look.y -= k * 40;
-      this.zoomTarget = THREE.MathUtils.lerp(0.3, 1, k);
+      look.y += 6;
+      const k = smooth(this.stateT, 3.0, 4.6);
+      const dist = (85 + 1600 * 0.06) * this.distMul;
+      tmpV2.copy(B).addScaledVector(CAM_DIR, dist);
+      tmpV2.y += dist * 0.18;
+      want.lerp(tmpV2, k);
+      look.lerp(tmpV2.copy(B).setY(B.y - dist * 0.35), k);
+      this.zoomTarget = THREE.MathUtils.lerp(0.75, 1, k);
     } else if (st === "booster") {
       const h = Math.max(0, f.y + P.BOOSTER_HARDPOINT - ARM_Y);
       const dist = (85 + Math.min(h, 1600) * 0.06) * this.distMul;
       want.copy(B).addScaledVector(CAM_DIR, dist);
       want.y += dist * 0.18;
       look.copy(B);
-      look.y -= dist * 0.35;
+      look.y -= dist * 0.27;
       // near the tower: frame booster and arms together
-      const near = smooth(h, 260, 50);
+      const near = (1 - smooth(h, 50, 260));
       tmpV2.copy(CATCH_POINT).addScaledVector(CAM_DIR, 105 * this.distMul);
       tmpV2.y = CATCH_POINT.y + 20;
       want.lerp(tmpV2, near * 0.85);
@@ -980,7 +988,7 @@ export class Game {
     } else if (st === "catch") {
       // close shot on the arms, then pull out to the hero frame
       const out = smooth(t, 2.4, 6);
-      tmpV2.set(26, 2, 30);
+      tmpV2.set(62, -14, 34).multiplyScalar(this.distMul);
       want.copy(CATCH_POINT).add(tmpV2);
       look.copy(CATCH_POINT);
       look.y += 2;
@@ -988,26 +996,27 @@ export class Game {
       far.y = 70;
       want.lerp(far, out);
       look.lerp(tmpV2.set(CATCH_POINT.x, 70, CATCH_POINT.z), out);
-      this.zoomTarget = THREE.MathUtils.lerp(0.75, 1, out);
+      this.zoomTarget = THREE.MathUtils.lerp(0.8, 1, out);
       this.camK = t < 0.2 ? 30 : 2;
     } else if (st === "shipIntro") {
-      const a = 0.9 + this.stateT * 0.12;
-      want.set(B.x + Math.cos(a) * 75, B.y + 10 - this.stateT * 3, B.z + Math.sin(a) * 75);
+      const a = 0.4 + this.stateT * 0.14;
+      const r = 115 * this.distMul;
+      want.set(B.x + Math.cos(a) * r, B.y - 30 + this.stateT * 6, B.z + Math.sin(a) * r);
       look.copy(B);
       const k = smooth(this.stateT, 3, 4.6);
-      tmpV2.copy(B).addScaledVector(CAM_DIR, 150 * this.distMul);
-      tmpV2.y += 30;
+      tmpV2.copy(B).addScaledVector(CAM_DIR, 125 * this.distMul);
+      tmpV2.y += 20;
       want.lerp(tmpV2, k);
       this.zoomTarget = 0.8 + 0.2 * k;
     } else if (st === "ship") {
       const h = Math.max(0, f.y - P.SHIP_HALF);
-      const dist = (90 + Math.min(h, 1600) * 0.05) * this.distMul;
+      const dist = (70 + Math.min(h, 1600) * 0.04) * this.distMul;
       const flipping = this.flipT >= 0 && !this.flipDone;
       want.copy(B).addScaledVector(CAM_DIR, dist);
       want.y += dist * (flipping ? -0.05 : 0.15);
       look.copy(B);
-      look.y -= dist * (flipping ? 0.05 : 0.32);
-      const near = smooth(h, 220, 40);
+      look.y -= dist * (flipping ? 0.05 : 0.25);
+      const near = (1 - smooth(h, 40, 220));
       tmpV2.copy(PAD_POINT).addScaledVector(CAM_DIR, 110 * this.distMul);
       tmpV2.y = 30;
       want.lerp(tmpV2, near * 0.8);

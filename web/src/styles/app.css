@@ -282,7 +282,7 @@ h1 span {
 
 .prompt {
   position: absolute;
-  top: 34%;
+  top: 60%;
   left: 0;
   right: 0;
   text-align: center;
@@ -408,7 +408,7 @@ h1 span {
   .burn-btn { width: 96px; height: 96px; }
   .flip-btn { width: 66px; height: 66px; }
   .buttons { flex-direction: row-reverse; align-items: flex-end; }
-  .prompt { top: 26%; }
+  .prompt { top: 64%; }
 }
 
 .hud { transition: opacity 0.6s; }
