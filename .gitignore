@@ -1,0 +1,7 @@
+node_modules/
+web/dist/
+bin/
+deploy/*/out/
+configs/local/
+*.local.pkl
+.DS_Store
