@@ -2,7 +2,7 @@ amends "pkl:Project"
 
 // The schema is never published as a package: it is embedded in the binary
 // (config/embed.go) and runtime configs amend "@schema/AppConfig.pkl" through
-// pkl-loader (CHAD.md "Deployment").
+// pkl-loader.
 package {
   name = "starship-landing"
   version = "0.1.0"

@@ -1,5 +1,5 @@
 /// Kubernetes manifests for one Starship Landing deployment, rendered from
-/// pkl-k8s and the Gateway API pantry package. Rules from CHAD-DEPLOY.md: no
+/// pkl-k8s and the Gateway API pantry package. Rules: no
 /// ServiceAccount object (deploy-owned), no Secret values, Gateway listeners on
 /// Traefik's 8000/8443, projected config volume, resource limits, collector
 /// sidecar only when monitoring is on.
@@ -29,7 +29,7 @@ class Resources {
 }
 
 /// OpenTelemetry collector sidecar. The app sends OTLP to localhost; the
-/// sidecar forwards to the cluster stack (CHAD-DEPLOY.md).
+/// sidecar forwards to the cluster stack.
 class Monitoring {
   enabled: Boolean = false
   collectorImage: String = "otel/opentelemetry-collector-contrib:0.167.0"
@@ -210,10 +210,10 @@ local deployment: Deployment = new {
               }
             }
           }
-          // The app has no secrets today; the directory is always there (CHAD-DEPLOY.md
-          // "Kubernetes: projected secrets dir"), so adding one needs no manifest change.
+          // The app has no secrets today; the projected secrets directory is always
+          // there, so adding one needs no manifest change.
           new Volume { name = "secrets"; secret { secretName = "\(module.name)-secrets"; optional = true } }
-          // Pod identity for telemetry: one file per resource attribute (CHAD.md "Backend").
+          // Pod identity for telemetry: one file per resource attribute.
           new Volume {
             name = "podinfo"
             downwardAPI {

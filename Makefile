@@ -1,4 +1,4 @@
-# Starship Landing — Makefile (see CHAD.md)
+# Starship Landing — Makefile
 
 GO          ?= go
 BUN         ?= bun
@@ -79,7 +79,7 @@ deploy-render:
 	@# The rendered app configs must load against the schema (evaluated from inside the configs project).
 	@mkdir -p configs/local
 	@for f in deploy/$(TARGET)/out/appconfig/*.pkl; do cp "$$f" configs/local/_verify.pkl; $(PKL) eval --project-dir configs configs/local/_verify.pkl >/dev/null && echo "ok $$f" || { rm -f configs/local/_verify.pkl; exit 1; }; done; rm -f configs/local/_verify.pkl
-	@# Flux artifact rules (CHAD-DEPLOY.md "Flux safety checklist").
+	@# Flux artifact rules: no ServiceAccount or Secret in the artifact.
 	@! grep -q '^kind: ServiceAccount' deploy/$(TARGET)/out/k8s/*.yaml || (echo "ServiceAccount in the Flux artifact"; exit 1)
 	@! grep -q '^kind: Secret' deploy/$(TARGET)/out/k8s/*.yaml || (echo "Secret in the Flux artifact"; exit 1)
 	@! grep -q '^kind: Ingress' deploy/$(TARGET)/out/k8s/*.yaml || (echo "Ingress in the Flux artifact (Gateway API only)"; exit 1)

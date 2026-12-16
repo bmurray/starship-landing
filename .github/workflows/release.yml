@@ -68,7 +68,7 @@ jobs:
             ghcr.io/bmurray/starship-landing:latest
 
   # Workload manifests for Flux, rendered from Pkl with the release tag as the
-  # image tag. No secrets and no ServiceAccount (CHAD-DEPLOY.md); make
+  # image tag. No secrets and no ServiceAccount; make
   # deploy-render enforces that.
   manifests:
     needs: [verify, image]

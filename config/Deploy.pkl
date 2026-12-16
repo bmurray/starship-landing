@@ -10,7 +10,8 @@
 ///                          handed to the cluster's owner, never applied by this repo
 ///
 /// The app has no database, cache, object store or secrets: it serves the
-/// embedded web build and /api/healthz. See CHAD-DEPLOY.md for what k8s-tui owns.
+/// embedded web build and /api/healthz. k8s-tui owns the ServiceAccount and the
+/// -system / -config ConfigMaps (deploy/home/k8s-tui.pkl).
 module starship.Deploy
 
 import "AppConfig.pkl"

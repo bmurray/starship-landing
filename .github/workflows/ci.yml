@@ -2,7 +2,7 @@ name: CI
 
 # The full suite is the merge gate for main: make it a required check in the
 # branch protection rules. If the repository does not enforce pull requests, it
-# also runs on every push to main (CHAD.md "Deployment"). Manual dispatch runs it
+# also runs on every push to main. Manual dispatch runs it
 # on any ref.
 on:
   pull_request:

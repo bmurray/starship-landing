@@ -1,5 +1,4 @@
-/// k8s-tui pipeline for Starship Landing on the home k3s cluster (CHAD-DEPLOY.md
-/// "Deploy tool: k8s-tui"). No AWS and no secrets: it writes the cluster objects
+/// k8s-tui pipeline for Starship Landing on the home k3s cluster. No AWS and no secrets: it writes the cluster objects
 /// that are not in the Flux artifact, as YAML under deploy/home/out/:
 ///
 ///   make deploy-render TARGET=home                 # deploy.pkl -> out/appconfig/rendered.pkl (+ k8s, compose, flux)

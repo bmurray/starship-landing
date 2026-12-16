@@ -5,10 +5,10 @@ Vite + React + TypeScript, built with bun) served by a small Go server that
 embeds the build and exposes `GET /api/healthz`. No database, cache, object
 store, auth, AI or secrets.
 
-Read these before changing anything:
+Stack: Go + Pkl backend, React/Vite/Bun frontend, deployed with Flux to
+Kubernetes (Gateway API only, no Ingress; no ServiceAccount or Secret in the
+Flux artifact). Read before changing anything:
 
-- [CHAD.md](./CHAD.md): tech stack, layout, conventions (Go + Pkl + React/Vite/Bun).
-- [CHAD-DEPLOY.md](./CHAD-DEPLOY.md): Kubernetes/Flux deployment rules.
 - [docs/api.md](./docs/api.md): the HTTP surface (healthz, static serving, cache headers).
 
 ## Layout
