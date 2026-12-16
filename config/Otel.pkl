@@ -1,0 +1,32 @@
+/// OpenTelemetry: traces, metrics and logs over OTLP gRPC to the collector
+/// sidecar (Kubernetes) or the otel-lgtm container of the dev stack. Off by default.
+@go.Package { name = "github.com/bmurray/starship-landing/internal/gen/otel" }
+module starship.OtelConfig
+
+import "@pkl.golang/go.pkl"
+
+enabled: Boolean = false
+
+/// OTLP gRPC endpoint (host:port). In-cluster this is the collector sidecar on
+/// localhost:4317; in dev it is the otel-lgtm container (`make dev-stack-up`).
+endpoint: String = "localhost:31284"
+insecure: Boolean = true
+
+serviceName: String = "starship-landing"
+/// Customer / tenant this instance serves. Attached to every signal.
+tenant: String = "default"
+/// Deployment environment resource attribute.
+environment: String = "dev"
+
+/// Directory of Downward API files whose names are resource attribute keys
+/// (k8s.pod.name, k8s.namespace.name, ...). The k8s schema mounts it; null
+/// reads nothing. The platform may also inject OTEL_RESOURCE_ATTRIBUTES.
+podInfoDir: String?
+
+/// Extra resource attributes. These win over podInfoDir and the environment.
+attributes: Mapping<String, String> = new {}
+
+/// Trace sampling ratio (0.0 = none, 1.0 = all).
+traceSampleRatio: Float = 1.0
+/// Metric export interval in seconds.
+metricIntervalSeconds: UInt16 = 30

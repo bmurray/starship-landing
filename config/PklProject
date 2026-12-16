@@ -1,0 +1,29 @@
+amends "pkl:Project"
+
+// The schema is never published as a package: it is embedded in the binary
+// (config/embed.go) and runtime configs amend "@schema/AppConfig.pkl" through
+// pkl-loader (CHAD.md "Deployment").
+package {
+  name = "starship-landing"
+  version = "0.1.0"
+  baseUri = "package://pkg.pkl-lang.org/github.com/bmurray/starship-landing/config"
+  packageZipUrl = "https://github.com/bmurray/starship-landing/releases/download/config@\(version)/config@\(version).zip"
+  description = "Pkl application config schema for Starship Landing"
+}
+
+dependencies {
+  // Go codegen annotations (@go.Package). Must be the same version as
+  // PKL_GO_PKG in the Makefile; bump both together, then `make pkl-resolve`.
+  // The name must be exactly "pkl.golang": pkl-loader resolves it by name, so
+  // pods evaluate configs from the image's package cache with no network.
+  ["pkl.golang"] {
+    uri = "package://pkg.pkl-lang.org/pkl-go/pkl.golang@0.15.0"
+  }
+  // Deployment schemas only (config/deploy/**, Deploy.pkl); never imported by AppConfig.
+  ["k8s"] {
+    uri = "package://pkg.pkl-lang.org/pkl-k8s/k8s@1.4.1"
+  }
+  ["gateway"] {
+    uri = "package://pkg.pkl-lang.org/pkl-pantry/k8s.networking.gateway@1.0.0"
+  }
+}

@@ -1,0 +1,12 @@
+/// The production binary (embedded web build) for the e2e suite: `make build`,
+/// then `CONFIG_FILE=configs/e2e.pkl ./bin/starship-landing` and `make e2e`.
+amends "@schema/AppConfig.pkl"
+
+server {
+  port = 31280
+  devProxy = null
+}
+
+otel {
+  enabled = false
+}

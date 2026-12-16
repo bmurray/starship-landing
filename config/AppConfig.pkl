@@ -1,0 +1,25 @@
+/// Starship Landing application configuration. Runtime files amend this module.
+@go.Package { name = "github.com/bmurray/starship-landing/internal/gen/appconfig" }
+module starship.AppConfig
+
+import "@pkl.golang/go.pkl"
+import "./Otel.pkl"
+
+class Server {
+  host: String = "0.0.0.0"
+  port: UInt16 = 31280
+  /// Dev only: proxy every non-API request to this origin (the Vite dev server,
+  /// http://localhost:31281). Null serves the web build embedded in the binary.
+  devProxy: String?
+  /// Request read header timeout in seconds.
+  readHeaderTimeoutSeconds: UInt16 = 10
+  /// Graceful shutdown timeout in seconds.
+  shutdownTimeoutSeconds: UInt16 = 15
+}
+
+server: Server = new Server {}
+
+otel: Otel = new Otel {}
+
+/// Log level: debug, info, warn, error.
+logLevel: String = "info"

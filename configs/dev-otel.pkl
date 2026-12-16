@@ -1,0 +1,10 @@
+/// configs/dev.pkl with telemetry sent to the dev stack (`make dev-stack-up`):
+/// OTLP gRPC on localhost:31284, Grafana (Tempo, Loki, Prometheus) on http://localhost:31283.
+amends "dev.pkl"
+
+otel {
+  enabled = true
+  endpoint = "localhost:31284"
+  insecure = true
+  environment = "dev"
+}

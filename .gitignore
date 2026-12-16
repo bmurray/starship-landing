@@ -5,3 +5,10 @@ deploy/*/out/
 configs/local/
 *.local.pkl
 .DS_Store
+configs/*.local.pkl
+deploy/*/secrets/
+*.pklbin
+.env
+internal/gen/.stamp
+web/tsconfig.tsbuildinfo
+web/*.tsbuildinfo

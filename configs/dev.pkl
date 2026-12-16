@@ -1,0 +1,16 @@
+/// Local development config: `make dev` (Go on :31280) proxying to `make web-dev` (Vite on :31281).
+amends "@schema/AppConfig.pkl"
+
+logLevel = "debug"
+
+server {
+  port = 31280
+  devProxy = "http://localhost:31281"
+}
+
+// Telemetry is off here. configs/dev-otel.pkl turns it on against the otel-lgtm
+// container of `make dev-stack-up` (Grafana http://localhost:31283); `make dev-all`
+// uses it. Personal overrides go in gitignored configs/dev.local.pkl (`amends "dev.pkl"`).
+otel {
+  enabled = false
+}
