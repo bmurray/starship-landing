@@ -1,0 +1,41 @@
+/// k8s-tui pipeline for Starship Landing on the home k3s cluster (CHAD-DEPLOY.md
+/// "Deploy tool: k8s-tui"). No AWS and no secrets: it writes the cluster objects
+/// that are not in the Flux artifact, as YAML under deploy/home/out/:
+///
+///   make deploy-render TARGET=home                 # deploy.pkl -> out/appconfig/rendered.pkl (+ k8s, compose, flux)
+///   k8s-tui run --config deploy/home/k8s-tui.pkl --cluster local
+///
+///   out/serviceaccount.yaml    ServiceAccount starship-landing (no IRSA on this cluster)
+///   out/system-configmap.yaml  ConfigMap starship-landing-system (system.pkl + rendered.pkl)
+///   out/config-configmap.yaml  ConfigMap starship-landing-config (appconfig.pkl, created once)
+///
+/// Hand these and flux-starship-landing.yaml to the home cluster's owner (home-k8s).
+amends "@k8s-tui/Pipeline.pkl"
+
+outputDir = "out"
+
+app { name = "starship-landing"; namespace = "starship-landing"; serviceAccount = "starship-landing" }
+
+steps {
+  // The shared, deploy-owned ServiceAccount the Deployment names (never in the Flux artifact).
+  new SAStep {
+    name = "sa"
+    metadata { name = "starship-landing"; labels { ["app.kubernetes.io/name"] = "starship-landing" } }
+  }
+  // ConfigMap starship-landing-system: the Deploy.pkl render plus system.pkl on top.
+  // Run `make deploy-render TARGET=home` first so out/appconfig/rendered.pkl exists.
+  new ConfigStubStep {
+    name = "system"
+    sources { "system.pkl"; "out/appconfig/rendered.pkl" }
+    guard = true
+    metadata { name = "starship-landing-system"; labels { ["app.kubernetes.io/name"] = "starship-landing" } }
+  }
+  // ConfigMap starship-landing-config: the operator's overrides, created once and never overwritten.
+  new ConfigStubStep {
+    name = "config"
+    dependsOn { "system" }
+    sources { "appconfig.pkl" }
+    guard = true
+    metadata { name = "starship-landing-config"; labels { ["app.kubernetes.io/name"] = "starship-landing" } }
+  }
+}

@@ -1,0 +1,5 @@
+// Deploy-owned layer of the pod config on the home cluster (ConfigMap
+// starship-landing-system, key system.pkl). Everything cluster-specific is
+// already in rendered.pkl (`make deploy-render TARGET=home`), which sits beside
+// this file in the projected volume. The app has no secrets or cluster facts to add.
+amends "rendered.pkl"

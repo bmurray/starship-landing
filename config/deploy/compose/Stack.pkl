@@ -1,0 +1,26 @@
+/// Docker Compose stack: the app image alone (there are no backing services),
+/// for a single-host install. The app config is mounted from ./appconfig.
+module starship.deploy.compose.Stack
+
+name: String
+image: String
+tag: String
+/// Host port for the app.
+port: UInt16 = 31280
+/// The port the app listens on inside the container (server.port).
+appPort: UInt16 = 31280
+
+compose: Dynamic = new {
+  name = module.name
+  services {
+    ["app"] {
+      image = "\(module.image):\(tag)"
+      restart = "unless-stopped"
+      environment { ["CONFIG_FILE"] = "/config/compose.pkl" }
+      ports { "\(port):\(appPort)" }
+      volumes { "./appconfig:/config:ro" }
+      read_only = true
+      tmpfs { "/tmp" }
+    }
+  }
+}

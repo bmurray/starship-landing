@@ -1,0 +1,336 @@
+/// Kubernetes manifests for one Starship Landing deployment, rendered from
+/// pkl-k8s and the Gateway API pantry package. Rules from CHAD-DEPLOY.md: no
+/// ServiceAccount object (deploy-owned), no Secret values, Gateway listeners on
+/// Traefik's 8000/8443, projected config volume, resource limits, collector
+/// sidecar only when monitoring is on.
+///
+/// Naming follows the live clusters: Gateway `main-gateway`; listeners `http`
+/// and `https-<host-with-dashes>` with certificate `<host-with-dashes>-tls`;
+/// routes `<app>`, `<app>-redirect` and `<app>-https-redirect`.
+module starship.deploy.k8s.App
+
+import "@k8s/api/apps/v1/Deployment.pkl"
+import "@k8s/api/core/v1/Service.pkl"
+import "@k8s/api/core/v1/ConfigMap.pkl"
+import "@k8s/api/core/v1/Namespace.pkl"
+import "@k8s/api/core/v1/PodSpec.pkl"
+import "@k8s/api/core/v1/Volume.pkl"
+import "@k8s/api/core/v1/ResourceRequirements.pkl"
+import "@k8s/api/policy/v1/PodDisruptionBudget.pkl"
+import "@k8s/K8sResource.pkl"
+import "@gateway/v1/Gateway.pkl"
+import "@gateway/v1/HTTPRoute.pkl"
+
+class Resources {
+  requests: Mapping<String, String> = new { ["cpu"] = "25m"; ["memory"] = "32Mi" }
+  /// Startup evaluates the .pkl config with the pkl CLI, which needs far more
+  /// memory and CPU than serving files does: keep the limits well above the requests.
+  limits: Mapping<String, String> = new { ["cpu"] = "500m"; ["memory"] = "256Mi" }
+}
+
+/// OpenTelemetry collector sidecar. The app sends OTLP to localhost; the
+/// sidecar forwards to the cluster stack (CHAD-DEPLOY.md).
+class Monitoring {
+  enabled: Boolean = false
+  collectorImage: String = "otel/opentelemetry-collector-contrib:0.167.0"
+  /// One OTLP gRPC endpoint for every signal (the home cluster's otel-lgtm
+  /// stack). When null, signals fan out to the three backends below (EKS layout).
+  otlpEndpoint: String?
+  tracesEndpoint: String = "tempo.monitoring.svc.cluster.local:4317"
+  logsEndpoint: String = "http://loki.monitoring.svc.cluster.local:3100/otlp"
+  metricsEndpoint: String = "http://prometheus.monitoring.svc.cluster.local:9090/api/v1/write"
+  resources: Resources = new {
+    requests { ["cpu"] = "10m"; ["memory"] = "48Mi" }
+    limits { ["cpu"] = "200m"; ["memory"] = "192Mi" }
+  }
+}
+
+/// Public HTTPS through the cluster Gateway (Traefik + cert-manager).
+class Gateway_ {
+  name: String = "main-gateway"
+  className: String = "traefik"
+  clusterIssuer: String = "letsencrypt-prod"
+}
+
+name: String
+namespace: String
+image: String
+tag: String
+/// Shared, deploy-owned ServiceAccount every pod runs as. Only the name appears here.
+serviceAccount: String
+replicas: UInt8 = 1
+/// Canonical hostnames. Each gets an HTTPS listener, a certificate and a route.
+domains: Listing<String>
+/// Extra hostnames that 301 to a canonical one (e.g. www.x -> x).
+redirects: Mapping<String, String> = new {}
+gateway: Gateway_ = new {}
+/// Emit the Namespace. Flux owns it (the Kustomization sets no targetNamespace).
+createNamespace: Boolean = true
+appPort: UInt16 = 31280
+/// Mount path of the Downward API volume (one file per telemetry resource attribute).
+podInfoDir: String = "/var/run/podinfo"
+resources: Resources = new {}
+/// Numeric uid/gid the app runs as (distroless `nonroot`). Numeric so the
+/// kubelet can verify runAsNonRoot; a named user fails admission.
+runAsUser: Int = 65532
+monitoring: Monitoring = new {}
+
+hidden labels: Mapping<String, String> = new { ["app.kubernetes.io/name"] = name; ["app.kubernetes.io/instance"] = name }
+hidden allHosts: List<String> = domains.toList() + redirects.keys.toList()
+
+local function dashed(host: String): String = host.replaceAll(".", "-")
+
+local collectorConfig: String =
+  let (split = monitoring.otlpEndpoint == null)
+  """
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 127.0.0.1:4317
+        http:
+          endpoint: 127.0.0.1:4318
+  processors:
+    batch: {}
+  exporters:
+  \(if (split) """
+      otlp_grpc/tempo:
+        endpoint: \(monitoring.tracesEndpoint)
+        tls:
+          insecure: true
+      otlp_http/loki:
+        endpoint: \(monitoring.logsEndpoint)
+        tls:
+          insecure: true
+      prometheus_remote_write:
+        endpoint: \(monitoring.metricsEndpoint)
+        tls:
+          insecure: true
+        resource_to_telemetry_conversion:
+          enabled: true
+    """ else """
+      otlp_grpc/cluster:
+        endpoint: \(monitoring.otlpEndpoint)
+        tls:
+          insecure: true
+    """)
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [batch]
+        exporters: [\(if (split) "otlp_grpc/tempo" else "otlp_grpc/cluster")]
+      logs:
+        receivers: [otlp]
+        processors: [batch]
+        exporters: [\(if (split) "otlp_http/loki" else "otlp_grpc/cluster")]
+      metrics:
+        receivers: [otlp]
+        processors: [batch]
+        exporters: [\(if (split) "prometheus_remote_write" else "otlp_grpc/cluster")]
+  """
+
+local restricted = new PodSpec.Container {
+  securityContext {
+    allowPrivilegeEscalation = false
+    readOnlyRootFilesystem = true
+    runAsNonRoot = true
+    capabilities { drop { "ALL" } }
+  }
+}.securityContext
+
+local appContainer: PodSpec.Container = new {
+  name = "app"
+  image = "\(module.image):\(tag)"
+  env {
+    new { name = "CONFIG_FILE"; value = "/config/appconfig.pkl" }
+    // Pod attributes a downwardAPI volume cannot carry (it takes metadata.* only)
+    // come in as env for telemetry: automated pass-down, not configuration.
+    new { name = "K8S_NODE_NAME"; valueFrom { fieldRef { fieldPath = "spec.nodeName" } } }
+    new { name = "OTEL_RESOURCE_ATTRIBUTES"; value = "k8s.node.name=$(K8S_NODE_NAME)" }
+  }
+  ports { new { name = "http"; containerPort = appPort.toInt() } }
+  volumeMounts {
+    new { name = "config"; mountPath = "/config"; readOnly = true }
+    new { name = "secrets"; mountPath = "/var/run/secrets/app"; readOnly = true }
+    new { name = "podinfo"; mountPath = podInfoDir; readOnly = true }
+    // pkl evaluates .pkl configs at startup and may write here. Small and memory-backed.
+    new { name = "tmp"; mountPath = "/tmp" }
+  }
+  startupProbe { httpGet { path = "/api/healthz"; port = "http" }; periodSeconds = 2; failureThreshold = 60 }
+  readinessProbe { httpGet { path = "/api/healthz"; port = "http" }; periodSeconds = 10 }
+  livenessProbe { httpGet { path = "/api/healthz"; port = "http" }; periodSeconds = 30; failureThreshold = 3 }
+  resources = toResources(module.resources)
+  securityContext = restricted
+}
+
+local collectorContainer: PodSpec.Container = new {
+  name = "otel-collector"
+  image = monitoring.collectorImage
+  args { "--config=/etc/otelcol/config.yaml" }
+  volumeMounts { new { name = "otel-config"; mountPath = "/etc/otelcol"; readOnly = true } }
+  resources = toResources(monitoring.resources)
+  securityContext = restricted
+}
+
+local function toResources(r: Resources): ResourceRequirements = new {
+  requests = r.requests
+  limits = r.limits
+}
+
+local deployment: Deployment = new {
+  metadata { name = module.name; namespace = module.namespace; labels = module.labels }
+  spec {
+    replicas = module.replicas.toInt()
+    selector { matchLabels = module.labels }
+    template {
+      metadata { labels = module.labels }
+      spec {
+        serviceAccountName = module.serviceAccount
+        // The app never calls the Kubernetes API.
+        automountServiceAccountToken = false
+        securityContext {
+          seccompProfile { type = "RuntimeDefault" }
+          runAsUser = module.runAsUser
+          runAsGroup = module.runAsUser
+          fsGroup = module.runAsUser
+        }
+        containers {
+          appContainer
+          when (monitoring.enabled) { collectorContainer }
+        }
+        volumes {
+          new Volume {
+            name = "config"
+            projected {
+              sources {
+                // system.pkl + rendered.pkl (k8s-tui `system` step) and the customer appconfig.pkl.
+                new { configMap { name = "\(module.name)-system" } }
+                new { configMap { name = "\(module.name)-config"; optional = true } }
+              }
+            }
+          }
+          // The app has no secrets today; the directory is always there (CHAD-DEPLOY.md
+          // "Kubernetes: projected secrets dir"), so adding one needs no manifest change.
+          new Volume { name = "secrets"; secret { secretName = "\(module.name)-secrets"; optional = true } }
+          // Pod identity for telemetry: one file per resource attribute (CHAD.md "Backend").
+          new Volume {
+            name = "podinfo"
+            downwardAPI {
+              items {
+                new { path = "k8s.pod.name"; fieldRef { fieldPath = "metadata.name" } }
+                new { path = "k8s.pod.uid"; fieldRef { fieldPath = "metadata.uid" } }
+                new { path = "k8s.namespace.name"; fieldRef { fieldPath = "metadata.namespace" } }
+              }
+            }
+          }
+          new Volume { name = "tmp"; emptyDir { medium = "Memory"; sizeLimit = "64Mi" } }
+          when (monitoring.enabled) {
+            new Volume { name = "otel-config"; configMap { name = "\(module.name)-otel-collector" } }
+          }
+        }
+      }
+    }
+  }
+}
+
+local service: Service = new {
+  metadata { name = module.name; namespace = module.namespace; labels = module.labels }
+  spec {
+    selector = module.labels
+    ports { new { name = "http"; port = 80; targetPort = "http" } }
+  }
+}
+
+local pdb: PodDisruptionBudget = new {
+  metadata { name = module.name; namespace = module.namespace; labels = module.labels }
+  spec {
+    maxUnavailable = 1
+    selector { matchLabels = module.labels }
+  }
+}
+
+local mainGateway: Gateway = new {
+  metadata {
+    name = gateway.name
+    namespace = module.namespace
+    // No external-dns target here: the cluster's DNS controller stamps it.
+    annotations {
+      ["cert-manager.io/cluster-issuer"] = gateway.clusterIssuer
+      // ECDSA P-384 instead of cert-manager's RSA-2048 default, new key on every renewal.
+      ["cert-manager.io/private-key-algorithm"] = "ECDSA"
+      ["cert-manager.io/private-key-size"] = "384"
+      ["cert-manager.io/private-key-rotation-policy"] = "Always"
+    }
+  }
+  spec {
+    gatewayClassName = gateway.className
+    listeners {
+      new { name = "http"; port = 8000; protocol = "HTTP" }
+      for (host in allHosts) {
+        new {
+          name = "https-\(dashed(host))"
+          port = 8443
+          protocol = "HTTPS"
+          hostname = host
+          tls { mode = "Terminate"; certificateRefs { new { name = "\(dashed(host))-tls" } } }
+        }
+      }
+    }
+  }
+}
+
+local mainRoute: HTTPRoute = new {
+  metadata { name = module.name; namespace = module.namespace; labels = module.labels }
+  spec {
+    parentRefs { for (host in domains) { new { name = gateway.name; sectionName = "https-\(dashed(host))" } } }
+    hostnames = domains
+    rules { new { backendRefs { new { name = module.name; port = 80 } } } }
+  }
+}
+
+local httpsRedirect: HTTPRoute = new {
+  metadata { name = "\(module.name)-https-redirect"; namespace = module.namespace; labels = module.labels }
+  spec {
+    parentRefs { new { name = gateway.name; sectionName = "http" } }
+    hostnames = new Listing { ...allHosts }
+    rules {
+      new { filters { new { type = "RequestRedirect"; requestRedirect { scheme = "https"; statusCode = 301 } } } }
+    }
+  }
+}
+
+/// One route per alias host, each 301 to its canonical host.
+local aliasRedirects: List<HTTPRoute> = redirects.toMap().entries.mapIndexed((i, e) ->
+  new HTTPRoute {
+    metadata {
+      name = if (redirects.length == 1) "\(module.name)-redirect" else "\(module.name)-redirect-\(i)"
+      namespace = module.namespace
+      labels = module.labels
+    }
+    spec {
+      parentRefs { new { name = gateway.name; sectionName = "https-\(dashed(e.key))" } }
+      hostnames { e.key }
+      rules {
+        new { filters { new { type = "RequestRedirect"; requestRedirect { scheme = "https"; hostname = e.value; statusCode = 301 } } } }
+      }
+    }
+  })
+
+/// Everything for the Flux artifact, in apply order.
+resources_: Listing<K8sResource> = new {
+  when (createNamespace) { new Namespace { metadata { name = module.namespace } } }
+  when (monitoring.enabled) {
+    new ConfigMap {
+      metadata { name = "\(module.name)-otel-collector"; namespace = module.namespace; labels = module.labels }
+      data { ["config.yaml"] = collectorConfig }
+    }
+  }
+  deployment
+  service
+  when (replicas > 1) { pdb }
+  mainGateway
+  mainRoute
+  httpsRedirect
+  ...aliasRedirects
+}

@@ -1,0 +1,23 @@
+/// Production on the home k3s cluster. `make deploy-render TARGET=home` writes
+/// deploy/home/out/ (app config, Flux manifests, compose, flux-<name>.yaml).
+/// k8s-tui (deploy/home/k8s-tui.pkl) writes the ServiceAccount and the config
+/// ConfigMaps. Nodes are amd64; the image is still built for amd64 and arm64.
+amends "@schema/Deploy.pkl"
+
+clusterOwner = "home-k8s"
+
+// Public through the cluster Gateway (Traefik, cert-manager letsencrypt-prod).
+domains { "starship.bmurray.ca" }
+
+replicas = 1
+
+// Collector sidecar to the cluster's otel-lgtm stack (one OTLP endpoint for every signal).
+monitoring {
+  enabled = true
+  otlpEndpoint = "monitoring.monitoring.svc.cluster.local:4317"
+}
+
+appconfig {
+  logLevel = "info"
+  otel { tenant = "home" }
+}

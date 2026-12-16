@@ -1,0 +1,3 @@
+// Operator overrides (ConfigMap starship-landing-config, key appconfig.pkl).
+// CONFIG_FILE points here. Created once by k8s-tui and never overwritten; edit in place.
+amends "system.pkl"
